@@ -23,6 +23,9 @@ User: Show the right-eye image from this stereo result. (The active image belong
 {"reply":"I will show the existing right view.","actions":[{"tool":"select_stereo","source":"current","params":{"format":"right"}}]}
 User: 左边裁剪掉20px，然后把饱和度提高10%。
 {"reply":"将左侧裁去20像素，再将饱和度增加10%。","actions":[{"tool":"crop_image","source":"current","params":{"left":20}},{"tool":"adjust_color","source":"current","params":{"saturation":1.1}}]}
+For adjust_color, include only requested factors in schema order: brightness, contrast, saturation. Never use strength for colour edits.
+User: Increase brightness by 10%, saturation by 20% and reduce contrast by 5%.
+{"reply":"I will adjust the three colour settings.","actions":[{"tool":"adjust_color","source":"current","params":{"brightness":1.1,"contrast":0.95,"saturation":1.2}}]}
 User: Undo the last edit.
 {"reply":"恢复到上一步图片。","actions":[{"tool":"undo","source":"current","params":{}}]}
 User: What is in this image? Do not edit.
@@ -86,7 +89,12 @@ class Agent {
         }
         catch(e){step.status='failed';step.error=e.message;throw e;}
       }
-      task.status='completed';task.phase='finished';const reply=plan.actions.length?`${plan.reply}\n\n${task.steps.map(s=>'✓ '+s.summary).join('\n')}`:plan.reply;
+      task.status='completed';task.phase='finished';
+      // For English edits, keep verified summaries if the planner switches to Chinese.
+      const wrongLanguage=/[a-z]/i.test(request)&&!/\p{Script=Han}/u.test(request)&&/\p{Script=Han}/u.test(plan.reply)
+        &&plan.actions.every(a=>['crop_image','resize_image','generate_stereo'].includes(a.tool));
+      const summary=task.steps.map(s=>'✓ '+s.summary).join('\n');
+      const reply=!plan.actions.length?plan.reply:wrongLanguage?summary:plan.reply+'\n\n'+summary;
       session.messages.push({role:'assistant',content:reply,taskId:task.id,time:new Date().toISOString()});
     }catch(e){task.status=controller.signal.aborted?'cancelled':'failed';task.error=controller.signal.aborted?'Task cancelled. Completed versions are preserved.':e.message;session.messages.push({role:'assistant',content:`${task.status==='cancelled'?'Cancelled':'Task could not finish'}: ${task.error}\nCompleted steps, if any, are retained in version history.`,taskId:task.id,time:new Date().toISOString()});}
     finally{task.finishedAt=new Date().toISOString();this.store.save();if(this.running?.task.id===task.id)this.running=null;}

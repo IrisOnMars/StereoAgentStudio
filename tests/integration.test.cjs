@@ -50,7 +50,7 @@ test('chat persists the sent image and executes edits on the selected version',a
   const inputs=[];
   instance.model.complete=async messages=>{
    inputs.push(messages[1].content);
-   return JSON.stringify({reply:'Cropping the image.',actions:[{tool:'crop_image',source:'current',params:{left:20}}]});
+   return JSON.stringify({reply:inputs.length===1?'正在裁剪。':'Cropping the image.',actions:[{tool:'crop_image',source:'current',params:{left:20}}]});
   };
   const sent=await call('chat',{sessionId,text:'Crop the new image.',attachment:{name:'New image.png',base64}});
   assert.equal(sent.status,202);
@@ -63,12 +63,14 @@ test('chat persists the sent image and executes edits on the selected version',a
   assert.equal(session.activeAssetId,edit.id);
   assert.equal(session.messages[0].assetId,original.id);
   assert.equal(session.messages[0].content,'Crop the new image.');
+  assert.equal(session.messages.at(-1).content,'✓ crop_image completed · 300 × 200');
   assert.equal(inputs[0][1].image_url.url,'data:image/jpeg;base64,'+fs.readFileSync(original.thumbnail).toString('base64'));
 
   const followUp=await call('chat',{sessionId,text:'Crop the original again.',assetId:original.id});
   assert.equal(followUp.status,202);
   const second=await waitForTask(followUp.data.id);
   assert.equal(second.status,'completed',second.error);
+  assert.match(session.messages.at(-1).content,/^Cropping the image\./);
   assert.equal(instance.store.asset(second.steps[0].assetId,sessionId).parentId,original.id);
   assert.equal(instance.store.asset(second.steps[0].assetId,sessionId).width,300);
   const saved=JSON.parse(fs.readFileSync(path.join(dataRoot,'workspace.json'),'utf8'));
